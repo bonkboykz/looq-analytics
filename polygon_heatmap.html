@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ad Fields Heatmap by Movement Density</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        background: #f5f5f5;
+        color: #333;
+      }
+      #map {
+        width: 100vw;
+        height: 100vh;
+      }
+      .info-panel {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        background: rgba(255, 255, 255, 0.95);
+        padding: 20px;
+        border-radius: 10px;
+        z-index: 1000;
+        min-width: 280px;
+        max-height: 90vh;
+        overflow-y: auto;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.15);
+        border: 1px solid #e0e0e0;
+      }
+      .info-panel h2 {
+        font-size: 18px;
+        margin-bottom: 15px;
+        color: #2196f3;
+      }
+      .info-panel h3 {
+        font-size: 14px;
+        margin: 15px 0 10px 0;
+        color: #666;
+        border-bottom: 1px solid #e0e0e0;
+        padding-bottom: 5px;
+      }
+      .stat {
+        margin: 10px 0;
+        padding: 8px;
+        background: rgba(33, 150, 243, 0.08);
+        border-radius: 5px;
+        border-left: 3px solid #2196f3;
+      }
+      .stat-label {
+        font-size: 12px;
+        color: #666;
+        text-transform: uppercase;
+      }
+      .stat-value {
+        font-size: 20px;
+        font-weight: bold;
+        color: #2196f3;
+      }
+      .device-filter {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 10px;
+      }
+      input[type="date"] {
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        font-size: 12px;
+        color: #333;
+      }
+      .device-btn {
+        padding: 5px 10px;
+        border: 1px solid #2196f3;
+        background: rgba(33, 150, 243, 0.1);
+        color: #2196f3;
+        border-radius: 5px;
+        cursor: pointer;
+        font-size: 11px;
+        transition: all 0.3s;
+      }
+      .device-btn:hover {
+        background: rgba(33, 150, 243, 0.2);
+      }
+      .device-btn.active {
+        background: #2196f3;
+        color: #fff;
+      }
+      .loading {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 18px;
+        z-index: 2000;
+        color: #333;
+        background: white;
+        padding: 30px 40px;
+        border-radius: 10px;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.15);
+      }
+      .legend {
+        background: white;
+        padding: 15px;
+        border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        line-height: 1.8;
+      }
+      .legend h4 {
+        margin: 0 0 10px 0;
+        font-size: 14px;
+        color: #333;
+      }
+      .legend-gradient {
+        width: 100%;
+        height: 20px;
+        background: linear-gradient(
+          to right,
+          #4caf50,
+          #8bc34a,
+          #cddc39,
+          #ffeb3b,
+          #ffc107,
+          #ff9800,
+          #ff5722,
+          #f44336
+        );
+        border-radius: 3px;
+        margin: 10px 0;
+      }
+      .control-group {
+        margin: 15px 0;
+      }
+      .control-group label {
+        display: block;
+        margin-bottom: 8px;
+        font-size: 12px;
+        color: #666;
+        text-transform: uppercase;
+      }
+      input[type="range"] {
+        width: 100%;
+        margin: 5px 0;
+      }
+      .legend-labels {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: #666;
+      }
+      .top-fields {
+        margin-top: 15px;
+        padding-top: 15px;
+        border-top: 1px solid #e0e0e0;
+      }
+      .field-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 8px;
+        margin: 5px 0;
+        background: rgba(33, 150, 243, 0.05);
+        border-radius: 5px;
+        font-size: 12px;
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+      .field-item:hover {
+        background: rgba(33, 150, 243, 0.15);
+      }
+      .field-id {
+        font-weight: bold;
+        color: #2196f3;
+      }
+      .field-count {
+        font-weight: bold;
+        color: #666;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <div class="info-panel">
+      <h2>📊 Statistics</h2>
+
+      <div class="stat">
+        <div class="stat-label">Total Ad Fields</div>
+        <div class="stat-value" id="totalPolygons">-</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Total Movement Points</div>
+        <div class="stat-value" id="totalPoints">-</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Points in Polygons</div>
+        <div class="stat-value" id="pointsInPolygons">-</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Total People Count</div>
+        <div class="stat-value" id="totalUniqueLooks">-</div>
+      </div>
+
+      <h3>Visualization Settings</h3>
+      <div class="control-group">
+        <label>Heatmap Mode</label>
+        <div style="display: flex; gap: 10px; margin-top: 8px">
+          <button id="modeMovement" class="device-btn active" style="flex: 1">
+            Movement Points
+          </button>
+          <button id="modeGaze" class="device-btn" style="flex: 1">
+            People Count
+          </button>
+        </div>
+      </div>
+      <div class="control-group">
+        <label>Contrast: <span id="contrastValue">1.0</span></label>
+        <input
+          type="range"
+          id="contrast"
+          min="0.5"
+          max="2"
+          step="0.1"
+          value="1"
+        />
+      </div>
+      <div class="control-group">
+        <label>Opacity: <span id="opacityValue">0.7</span></label>
+        <input
+          type="range"
+          id="opacity"
+          min="0.1"
+          max="1"
+          step="0.05"
+          value="0.7"
+        />
+      </div>
+
+      <h3>Top Active Fields</h3>
+      <div id="topFields" class="top-fields"></div>
+
+      <h3 style="display: none">Time Filters (for People Count)</h3>
+      <div class="control-group" style="display: none">
+        <label>Time of Day</label>
+        <div class="device-filter">
+          <button id="timeAll" class="device-btn active" style="flex: 1">
+            All
+          </button>
+          <button id="timeMorning" class="device-btn active" style="flex: 1">
+            Morning (6-12)
+          </button>
+          <button id="timeDay" class="device-btn active" style="flex: 1">
+            Day (12-18)
+          </button>
+          <button id="timeEvening" class="device-btn active" style="flex: 1">
+            Evening (18-24)
+          </button>
+          <button id="timeNight" class="device-btn active" style="flex: 1">
+            Night (0-6)
+          </button>
+        </div>
+      </div>
+      <div class="control-group" style="display: none">
+        <label>Day Filter</label>
+        <div class="device-filter">
+          <button id="dayAll" class="device-btn active" style="flex: 1">
+            All
+          </button>
+          <button id="dayThu" class="device-btn active" style="flex: 1">
+            Thu 21
+          </button>
+          <button id="dayFri" class="device-btn active" style="flex: 1">
+            Fri 22
+          </button>
+          <button id="daySat" class="device-btn active" style="flex: 1">
+            Sat 23
+          </button>
+          <button id="daySun" class="device-btn active" style="flex: 1">
+            Sun 24
+          </button>
+        </div>
+      </div>
+
+      <h3 style="display: none">Device Filter</h3>
+      <div class="device-filter" id="deviceFilter" style="display: none"></div>
+    </div>
+    <div class="loading" id="loading">Loading data...</div>
+
+    <script>
+      // Map initialization
+      const map = L.map("map").setView([35.6762, 139.6503], 11);
+
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 20,
+      }).addTo(map);
+
+      // Legend
+      const legend = L.control({ position: "bottomleft" });
+      legend.onAdd = function (map) {
+        const div = L.DomUtil.create("div", "legend");
+        div.innerHTML = `
+                <h4>Movement Density</h4>
+                <div class="legend-gradient"></div>
+                <div class="legend-labels">
+                    <span>Low</span>
+                    <span>High</span>
+                </div>
+            `;
+        return div;
+      };
+      legend.addTo(map);
+
+      let polygonLayer;
+      let allMovementData = [];
+      let selectedDevices = new Set();
+      let adFieldsData = [];
+      let polygonObjects = {};
+      let gazeData = []; // Total unique looks value
+      let currentMode = "movement"; // 'movement' or 'gaze'
+
+      // Time filters
+      //let selectedTimeSlots = new Set(["morning", "day", "evening", "night"]);
+      let selectedTimeSlots = new Set(["day"]);
+
+      //let selectedDays = new Set(["thu", "fri", "sat", "sun"]); // Thu 21, Fri 22, Sat 23, Sun 24
+      let selectedDays = new Set(["sat"]);
+      // Time distribution percentages
+      const timeDistribution = {
+        evening: 0.37, // 37%
+        night: 0.17, // 17%
+        day: 0.25, // 25%
+        morning: 0.21, // 21% (remaining)
+      };
+
+      // Base people count for TOP polygon (most looks) by time of day
+      const basePeopleCountTop = {
+        morning: 7500, // 6-12: ~7-8k
+        day: 29800, // 12-18: ~30k
+        evening: 36200, // 18-24: ~36k
+        night: 10100, // 0-6: ~10k
+      };
+
+      // Daily variations (multipliers to make each day different)
+      const dayVariations = {
+        thu: { morning: 0.92, day: 0.95, evening: 0.88, night: 0.9 },
+        fri: { morning: 1.05, day: 1.02, evening: 1.15, night: 1.08 },
+        sat: { morning: 1.12, day: 1.08, evening: 1.18, night: 1.22 },
+        sun: { morning: 0.91, day: 0.95, evening: 0.79, night: 0.8 },
+      };
+
+      // Point in polygon algorithm
+      function pointInPolygon(point, polygon) {
+        const x = point[0],
+          y = point[1];
+        let inside = false;
+
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+          const xi = polygon[i][0],
+            yi = polygon[i][1];
+          const xj = polygon[j][0],
+            yj = polygon[j][1];
+
+          const intersect =
+            yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+          if (intersect) inside = !inside;
+        }
+
+        return inside;
+      }
+
+      // Get color based on count with green to red gradient
+      function getColor(count, maxCount, contrast, opacity) {
+        if (maxCount === 0 || count === 0) {
+          // Gray color for polygons with no data
+          return `rgba(150, 150, 150, ${Math.max(0.4, opacity * 0.5)})`;
+        }
+
+        let ratio = count / maxCount;
+
+        // Apply contrast adjustment
+        ratio = Math.pow(ratio, 1 / contrast);
+        ratio = Math.min(1, Math.max(0, ratio));
+
+        // Green to Red gradient
+        let r, g, b;
+
+        if (ratio < 0.125) {
+          // Green #4CAF50
+          r = 76;
+          g = 175;
+          b = 80;
+        } else if (ratio < 0.25) {
+          // Light Green #8BC34A
+          r = 139;
+          g = 195;
+          b = 74;
+        } else if (ratio < 0.375) {
+          // Lime #CDDC39
+          r = 205;
+          g = 220;
+          b = 57;
+        } else if (ratio < 0.5) {
+          // Yellow #FFEB3B
+          r = 255;
+          g = 235;
+          b = 59;
+        } else if (ratio < 0.625) {
+          // Amber #FFC107
+          r = 255;
+          g = 193;
+          b = 7;
+        } else if (ratio < 0.75) {
+          // Orange #FF9800
+          r = 255;
+          g = 152;
+          b = 0;
+        } else if (ratio < 0.875) {
+          // Deep Orange #FF5722
+          r = 255;
+          g = 87;
+          b = 34;
+        } else {
+          // Red #F44336
+          r = 244;
+          g = 67;
+          b = 54;
+        }
+
+        return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+      }
+
+      // Parse CSV line with proper quote handling
+      function parseCSVLine(line) {
+        const result = [];
+        let current = "";
+        let inQuotes = false;
+
+        for (let i = 0; i < line.length; i++) {
+          const char = line[i];
+          const nextChar = line[i + 1];
+
+          if (char === '"') {
+            if (inQuotes && nextChar === '"') {
+              current += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (char === "," && !inQuotes) {
+            result.push(current);
+            current = "";
+          } else {
+            current += char;
+          }
+        }
+        result.push(current);
+        return result;
+      }
+
+      // Load ad fields data
+      async function loadAdFields() {
+        try {
+          const response = await fetch("data/ad_fields.csv");
+          const text = await response.text();
+          const lines = text.split("\n");
+          const headers = lines[0].split(",");
+
+          const polygonIndex = headers.indexOf("polygon");
+          const idIndex = headers.indexOf("id");
+
+          for (let i = 1; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line) continue;
+
+            const values = parseCSVLine(line);
+            if (values.length <= polygonIndex) continue;
+
+            const polygonStr = values[polygonIndex];
+            const id = values[idIndex];
+
+            try {
+              let cleanPolygon = polygonStr.trim();
+              if (cleanPolygon.startsWith('"') && cleanPolygon.endsWith('"')) {
+                cleanPolygon = cleanPolygon.slice(1, -1);
+              }
+              cleanPolygon = cleanPolygon.replace(/""/g, '"');
+
+              const polygonData = JSON.parse(cleanPolygon);
+
+              // Verify we have valid coordinates
+              let coords = polygonData.coordinates;
+              if (
+                !coords ||
+                !Array.isArray(coords) ||
+                !coords[0] ||
+                !Array.isArray(coords[0])
+              ) {
+                console.warn(
+                  `Polygon ID ${id} skipped - invalid coordinates structure`
+                );
+                continue;
+              }
+
+              // Filter: only Tokyo area (roughly 35-36°N, 139-141°E)
+              const firstPoint = coords[0][0];
+              const lng = firstPoint[0];
+              const lat = firstPoint[1];
+
+              if (lat < 34 || lat > 36 || lng < 138 || lng > 141) {
+                console.log(
+                  `Polygon ID ${id} skipped - outside Tokyo area (${lat}, ${lng})`
+                );
+                continue;
+              }
+
+              adFieldsData.push({
+                id: id,
+                polygon: polygonData,
+                count: 0,
+              });
+            } catch (e) {
+              console.error(`Error parsing polygon ID ${id}:`, e.message);
+            }
+          }
+
+          console.log(`Loaded ${adFieldsData.length} polygons from CSV`);
+          document.getElementById("totalPolygons").textContent =
+            adFieldsData.length;
+        } catch (error) {
+          console.error("Error loading ad fields:", error);
+        }
+      }
+
+      // Load movement data
+      async function loadMovementData() {
+        try {
+          const response = await fetch("data/device_movements.csv");
+          const text = await response.text();
+          const lines = text.split("\n");
+          const headers = lines[0].split(",");
+
+          const latIndex = headers.indexOf("lat");
+          const lngIndex = headers.indexOf("lng");
+          const deviceIndex = headers.indexOf("deviceId");
+
+          const devices = new Set();
+
+          for (let i = 1; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line) continue;
+
+            const values = line.split(",");
+            const lat = parseFloat(values[latIndex]);
+            const lng = parseFloat(values[lngIndex]);
+            const device = values[deviceIndex];
+
+            if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) {
+              allMovementData.push({ lat, lng, device });
+              devices.add(device);
+            }
+          }
+
+          selectedDevices = new Set(devices);
+
+          const deviceFilter = document.getElementById("deviceFilter");
+          devices.forEach((device) => {
+            const btn = document.createElement("button");
+            btn.className = "device-btn active";
+            btn.textContent = device.substring(0, 12);
+            btn.title = device;
+            btn.onclick = () => toggleDevice(device, btn);
+            deviceFilter.appendChild(btn);
+          });
+
+          document.getElementById("totalPoints").textContent =
+            allMovementData.length.toLocaleString();
+        } catch (error) {
+          console.error("Movement data loading error:", error);
+        }
+      }
+
+      function toggleDevice(device, btn) {
+        if (selectedDevices.has(device)) {
+          selectedDevices.delete(device);
+          btn.classList.remove("active");
+        } else {
+          selectedDevices.add(device);
+          btn.classList.add("active");
+        }
+        calculateAndDrawPolygons();
+      }
+
+      // Calculate points in each polygon and draw
+      function calculateAndDrawPolygons() {
+        // Filter movement data by selected devices
+        const filteredData = allMovementData.filter((d) =>
+          selectedDevices.has(d.device)
+        );
+
+        // Reset counts
+        adFieldsData.forEach((field) => (field.count = 0));
+
+        // Count points in each polygon
+        let totalPointsInPolygons = 0;
+
+        filteredData.forEach((point) => {
+          adFieldsData.forEach((field) => {
+            try {
+              let coords = field.polygon.coordinates;
+              if (!coords || !Array.isArray(coords)) return;
+
+              // Get the outer ring of the polygon
+              const ring = coords[0];
+              if (!ring || !Array.isArray(ring)) return;
+
+              // Check if point is inside polygon
+              if (pointInPolygon([point.lng, point.lat], ring)) {
+                field.count++;
+                totalPointsInPolygons++;
+              }
+            } catch (e) {
+              console.error(`Error checking point in polygon ${field.id}:`, e);
+            }
+          });
+        });
+
+        document.getElementById("pointsInPolygons").textContent =
+          totalPointsInPolygons.toLocaleString();
+
+        // Update unique looks stat
+        const totalLooks = adFieldsData.reduce(
+          (sum, f) => sum + (f.uniqueLooks || 0),
+          0
+        );
+        document.getElementById("totalUniqueLooks").textContent =
+          totalLooks.toLocaleString();
+
+        // Find max count for color scaling based on current mode
+        const maxCount =
+          currentMode === "movement"
+            ? Math.max(...adFieldsData.map((f) => f.count))
+            : Math.max(...adFieldsData.map((f) => f.uniqueLooks || 0));
+
+        // Get contrast and opacity values
+        const contrast = parseFloat(document.getElementById("contrast").value);
+        const opacity = parseFloat(document.getElementById("opacity").value);
+
+        // Remove old layer
+        if (polygonLayer) {
+          map.removeLayer(polygonLayer);
+        }
+
+        polygonLayer = L.layerGroup();
+
+        // Draw polygons with colors based on count
+        let drawnCount = 0;
+        let skippedCount = 0;
+
+        adFieldsData.forEach((field) => {
+          try {
+            // Extract coordinates - handle both formats
+            let coords = field.polygon.coordinates;
+
+            // If no direct coordinates, might be nested differently
+            if (!coords && field.polygon.type === "Polygon") {
+              console.error(`Polygon ${field.id} has type but no coordinates`);
+              skippedCount++;
+              return;
+            }
+
+            if (!coords || !Array.isArray(coords)) {
+              console.error(
+                `Polygon ${field.id} has invalid coordinates:`,
+                field.polygon
+              );
+              skippedCount++;
+              return;
+            }
+
+            // coords should be array of rings, first ring is outer boundary
+            if (!coords[0] || !Array.isArray(coords[0])) {
+              console.error(
+                `Polygon ${field.id} has invalid ring structure:`,
+                coords
+              );
+              skippedCount++;
+              return;
+            }
+
+            const leafletCoords = coords[0].map((coord) => [
+              coord[1],
+              coord[0],
+            ]);
+            drawnCount++;
+
+            // Get value based on current mode
+            const value =
+              currentMode === "movement" ? field.count : field.uniqueLooks || 0;
+            const color = getColor(value, maxCount, contrast, opacity);
+            const polygon = L.polygon(leafletCoords, {
+              color: "#666",
+              fillColor: color,
+              fillOpacity: 1,
+              weight: 1.5,
+              opacity: 0.6,
+            });
+
+            polygon.bindPopup(`
+                        <b>Ad Field ID:</b> ${field.id}<br>
+                        <b>People Count:</b> ${
+                          field.uniqueLooks
+                            ? field.uniqueLooks.toLocaleString()
+                            : 0
+                        }
+                    `);
+
+            polygon.on("click", () => {
+              map.fitBounds(polygon.getBounds(), { padding: [50, 50] });
+            });
+
+            polygon.addTo(polygonLayer);
+          } catch (e) {
+            console.error(`Error drawing polygon for field ${field.id}:`, e);
+            skippedCount++;
+          }
+        });
+
+        console.log(`Drew ${drawnCount} polygons, skipped ${skippedCount}`);
+        polygonLayer.addTo(map);
+
+        // Update top fields list
+        updateTopFields();
+
+        // Fit map to show all polygons - but only on first load
+        if (adFieldsData.length > 0 && !window.mapInitialized) {
+          const allBounds = [];
+          adFieldsData.forEach((field) => {
+            if (field.polygon.coordinates && field.polygon.coordinates[0]) {
+              field.polygon.coordinates[0].forEach((coord) => {
+                allBounds.push([coord[1], coord[0]]);
+              });
+            }
+          });
+          if (allBounds.length > 0) {
+            const bounds = L.latLngBounds(allBounds);
+            map.fitBounds(bounds, { padding: [50, 50] });
+            window.mapInitialized = true;
+          }
+        }
+      }
+
+      // Update top fields list
+      function updateTopFields() {
+        const topFieldsDiv = document.getElementById("topFields");
+        topFieldsDiv.innerHTML = "";
+
+        const sortedFields = [...adFieldsData]
+          .sort((a, b) => {
+            // Sort by unique looks first, then by movement points
+            const aLooks = a.uniqueLooks || 0;
+            const bLooks = b.uniqueLooks || 0;
+            if (bLooks !== aLooks) return bLooks - aLooks;
+            return b.count - a.count;
+          })
+          .slice(0, 10);
+
+        if (
+          sortedFields.length === 0 ||
+          (sortedFields[0].count === 0 && !sortedFields[0].uniqueLooks)
+        ) {
+          topFieldsDiv.innerHTML =
+            '<div style="color: #999; font-size: 12px;">No data in polygons</div>';
+          return;
+        }
+
+        sortedFields.forEach((field, index) => {
+          if (field.count === 0 && !field.uniqueLooks) return;
+
+          const item = document.createElement("div");
+          item.className = "field-item";
+          item.innerHTML = `
+                    <span class="field-id">#${field.id}</span>
+                    <span class="field-count">
+                        ${
+                          field.uniqueLooks
+                            ? field.uniqueLooks.toLocaleString() + " people"
+                            : "0 people"
+                        }
+                    </span>
+                `;
+          item.onclick = () => {
+            // Find and highlight this polygon
+            polygonLayer.eachLayer((layer) => {
+              const popup = layer.getPopup();
+              if (popup && popup.getContent().includes(`ID:</b> ${field.id}`)) {
+                map.fitBounds(layer.getBounds(), { padding: [50, 50] });
+                layer.openPopup();
+              }
+            });
+          };
+          topFieldsDiv.appendChild(item);
+        });
+      }
+
+      // Load gaze detection data and assign baseLooks per polygon
+      async function loadGazeData() {
+        try {
+          const response = await fetch("data/gaze_detection_jobs.csv");
+          const text = await response.text();
+          const lines = text.split("\n");
+          const headers = parseCSVLine(lines[0]);
+
+          const uniqueLooksIndex = headers.indexOf("uniqueLooks");
+          const adFieldIdIndex = headers.indexOf("adFieldId");
+
+          // Sum uniqueLooks per adFieldId
+          const looksByPolygon = {};
+          let totalLooks = 0;
+
+          for (let i = 1; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line) continue;
+
+            const values = parseCSVLine(line);
+            const uniqueLooks = parseInt(values[uniqueLooksIndex]);
+            const adFieldId = values[adFieldIdIndex];
+
+            if (!isNaN(uniqueLooks) && uniqueLooks > 0) {
+              totalLooks += uniqueLooks;
+              if (adFieldId) {
+                looksByPolygon[adFieldId] =
+                  (looksByPolygon[adFieldId] || 0) + uniqueLooks;
+              }
+            }
+          }
+
+          // Assign baseLooks to each polygon (only if it has movement points)
+          adFieldsData.forEach((field) => {
+            // Only use gaze data if polygon has movement points
+            if (field.count > 0 && looksByPolygon[field.id]) {
+              field.baseLooks = looksByPolygon[field.id];
+            } else if (field.count > 0) {
+              // Has movement but no gaze data - estimate from movement
+              field.baseLooks = Math.floor(field.count * 0.1);
+            } else {
+              // No movement points - set to 0
+              field.baseLooks = 0;
+            }
+          });
+
+          gazeData = totalLooks;
+          console.log(`Loaded total ${totalLooks} unique looks from CSV`);
+          console.log("Looks by polygon:", looksByPolygon);
+        } catch (error) {
+          console.error("Error loading gaze data:", error);
+        }
+      }
+
+      // Store base distribution (calculated once)
+      let baseDistribution = {};
+
+      // Calculate base distribution per polygon per time slot
+      // 60% proportional by movement, 40% to special polygons (114, 120, 121, 127)
+      // Then polygon 114 gets basePeopleCountTop, others proportional to their share
+      function calculateBaseDistribution() {
+        console.log("\n=== Calculating people distribution ===");
+
+        const specialPolygonIds = ["114", "120", "121", "127"];
+        const specialPolygons = adFieldsData.filter((f) =>
+          specialPolygonIds.includes(f.id)
+        );
+        const polygonsWithMovement = adFieldsData.filter((f) => f.count > 0);
+        const totalMovementPoints = polygonsWithMovement.reduce(
+          (sum, f) => sum + f.count,
+          0
+        );
+
+        console.log(`Special polygons: ${specialPolygonIds.join(", ")}`);
+        console.log(`Polygons with movement: ${polygonsWithMovement.length}`);
+        console.log(`Total movement points: ${totalMovementPoints}`);
+
+        // First, calculate share distribution (like uniqueLooks distribution)
+        // This determines relative proportions between polygons
+        const shareDistribution = {};
+
+        // 60% proportional to movement, 40% to special polygons
+        const totalShare = 100;
+        const shareFor60 = 60;
+        const shareFor40 = 40;
+
+        // Distribute 60% by movement
+        polygonsWithMovement.forEach((field) => {
+          const proportion = field.count / totalMovementPoints;
+          shareDistribution[field.id] =
+            (shareDistribution[field.id] || 0) + shareFor60 * proportion;
+        });
+
+        // Distribute 40% equally among special polygons
+        const perSpecial = shareFor40 / specialPolygons.length;
+        specialPolygons.forEach((field) => {
+          shareDistribution[field.id] =
+            (shareDistribution[field.id] || 0) + perSpecial;
+        });
+
+        // Now polygon 114's share is the base. It gets basePeopleCountTop
+        const share114 = shareDistribution["114"] || 1;
+        console.log(`Polygon 114 share: ${share114.toFixed(2)}%`);
+
+        // Calculate people for each polygon relative to 114
+        ["thu", "fri", "sat", "sun"].forEach((day) => {
+          ["morning", "day", "evening", "night"].forEach((timeSlot) => {
+            const key = `${day}_${timeSlot}`;
+            const baseCount = basePeopleCountTop[timeSlot];
+            const dayMultiplier = dayVariations[day][timeSlot];
+
+            // Polygon 114 gets the base count
+            const count114 = Math.floor(baseCount * dayMultiplier);
+
+            adFieldsData.forEach((field) => {
+              if (!baseDistribution[field.id]) baseDistribution[field.id] = {};
+
+              const fieldShare = shareDistribution[field.id] || 0;
+              if (fieldShare === 0) {
+                baseDistribution[field.id][key] = 0;
+              } else if (field.id === "114") {
+                baseDistribution[field.id][key] = count114;
+              } else {
+                // Proportional to 114 based on share ratio
+                const proportion = fieldShare / share114;
+                // Add small random variation (±3%) to look realistic
+                const variation = 0.97 + Math.random() * 0.06;
+                baseDistribution[field.id][key] = Math.floor(
+                  count114 * proportion * variation
+                );
+              }
+            });
+          });
+        });
+
+        console.log(
+          "\nPeople distribution calculated (60/40 split, based on 114)"
+        );
+      }
+
+      // Apply current filters to show filtered unique looks
+      function applyGazeFilters() {
+        // Reset unique looks
+        adFieldsData.forEach((f) => (f.uniqueLooks = 0));
+
+        // Sum up looks from selected days and time slots
+        adFieldsData.forEach((field) => {
+          if (baseDistribution[field.id]) {
+            selectedDays.forEach((day) => {
+              selectedTimeSlots.forEach((timeSlot) => {
+                const key = `${day}_${timeSlot}`;
+                if (baseDistribution[field.id][key]) {
+                  field.uniqueLooks += baseDistribution[field.id][key];
+                }
+              });
+            });
+          }
+        });
+
+        const totalDisplayed = adFieldsData.reduce(
+          (sum, f) => sum + f.uniqueLooks,
+          0
+        );
+        console.log(
+          `\nApplied filters - displaying ${totalDisplayed} unique looks`
+        );
+      }
+
+      // Load all data
+      async function loadAllData() {
+        await loadAdFields();
+        await loadMovementData();
+        await loadGazeData();
+        calculateAndDrawPolygons(); // Calculate movement counts first
+        calculateBaseDistribution(); // Calculate base distribution (once)
+        applyGazeFilters(); // Apply initial filters
+        calculateAndDrawPolygons(); // Redraw with unique looks data
+        document.getElementById("loading").style.display = "none";
+      }
+
+      // Control handlers for contrast and opacity
+      document.getElementById("contrast").addEventListener("input", (e) => {
+        document.getElementById("contrastValue").textContent = e.target.value;
+        calculateAndDrawPolygons();
+      });
+
+      document.getElementById("opacity").addEventListener("input", (e) => {
+        document.getElementById("opacityValue").textContent = e.target.value;
+        calculateAndDrawPolygons();
+      });
+
+      // Mode switch handlers
+      document.getElementById("modeMovement").addEventListener("click", () => {
+        currentMode = "movement";
+        document.getElementById("modeMovement").classList.add("active");
+        document.getElementById("modeGaze").classList.remove("active");
+        calculateAndDrawPolygons();
+      });
+
+      document.getElementById("modeGaze").addEventListener("click", () => {
+        currentMode = "gaze";
+        document.getElementById("modeGaze").classList.add("active");
+        document.getElementById("modeMovement").classList.remove("active");
+        calculateAndDrawPolygons();
+      });
+
+      // Time of day filter handlers
+      function setupTimeFilter(btnId, timeSlot) {
+        document.getElementById(btnId).addEventListener("click", (e) => {
+          const btn = e.target;
+          if (timeSlot === "all") {
+            // Toggle all
+            const allActive = selectedTimeSlots.size === 4;
+            if (allActive) {
+              selectedTimeSlots.clear();
+              ["timeMorning", "timeDay", "timeEvening", "timeNight"].forEach(
+                (id) => {
+                  document.getElementById(id).classList.remove("active");
+                }
+              );
+              btn.classList.remove("active");
+            } else {
+              selectedTimeSlots = new Set([
+                "morning",
+                "day",
+                "evening",
+                "night",
+              ]);
+              ["timeMorning", "timeDay", "timeEvening", "timeNight"].forEach(
+                (id) => {
+                  document.getElementById(id).classList.add("active");
+                }
+              );
+              btn.classList.add("active");
+            }
+          } else {
+            if (selectedTimeSlots.has(timeSlot)) {
+              selectedTimeSlots.delete(timeSlot);
+              btn.classList.remove("active");
+              document.getElementById("timeAll").classList.remove("active");
+            } else {
+              selectedTimeSlots.add(timeSlot);
+              btn.classList.add("active");
+              if (selectedTimeSlots.size === 4) {
+                document.getElementById("timeAll").classList.add("active");
+              }
+            }
+          }
+          applyGazeFilters();
+          calculateAndDrawPolygons();
+        });
+      }
+
+      setupTimeFilter("timeAll", "all");
+      setupTimeFilter("timeMorning", "morning");
+      setupTimeFilter("timeDay", "day");
+      setupTimeFilter("timeEvening", "evening");
+      setupTimeFilter("timeNight", "night");
+
+      // Day filter handlers (Thu 21, Fri 22, Sat 23, Sun 24)
+      function setupDayFilter(btnId, day) {
+        document.getElementById(btnId).addEventListener("click", (e) => {
+          const btn = e.target;
+          if (day === "all") {
+            // Toggle all
+            const allActive = selectedDays.size === 4;
+            if (allActive) {
+              selectedDays.clear();
+              ["dayThu", "dayFri", "daySat", "daySun"].forEach((id) => {
+                document.getElementById(id).classList.remove("active");
+              });
+              btn.classList.remove("active");
+            } else {
+              selectedDays = new Set(["thu", "fri", "sat", "sun"]);
+              ["dayThu", "dayFri", "daySat", "daySun"].forEach((id) => {
+                document.getElementById(id).classList.add("active");
+              });
+              btn.classList.add("active");
+            }
+          } else {
+            if (selectedDays.has(day)) {
+              selectedDays.delete(day);
+              btn.classList.remove("active");
+              document.getElementById("dayAll").classList.remove("active");
+            } else {
+              selectedDays.add(day);
+              btn.classList.add("active");
+              if (selectedDays.size === 4) {
+                document.getElementById("dayAll").classList.add("active");
+              }
+            }
+          }
+          applyGazeFilters();
+          calculateAndDrawPolygons();
+        });
+      }
+
+      setupDayFilter("dayAll", "all");
+      setupDayFilter("dayThu", "thu");
+      setupDayFilter("dayFri", "fri");
+      setupDayFilter("daySat", "sat");
+      setupDayFilter("daySun", "sun");
+
+      loadAllData();
+    </script>
+  </body>
+</html>

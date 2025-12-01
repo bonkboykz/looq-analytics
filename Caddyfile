@@ -1,0 +1,16 @@
+:80 {
+    root * /usr/share/caddy
+    file_server
+
+    # Serve polygon_heatmap.html as the index
+    try_files {path} /polygon_heatmap.html
+
+    # Enable gzip compression
+    encode gzip
+
+    # Log access
+    log {
+        output stdout
+        format console
+    }
+}
